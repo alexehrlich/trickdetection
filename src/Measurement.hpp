@@ -43,6 +43,8 @@ inline const char* trickToString(Trick t) {
     }
 }
 
+//The actual DataPoints are not saved in the Measrument object because the Arduinio
+// does not have that much menory. It is rather directly written to the SD-Card
 class Measurement {
 public:
     Measurement(Trick trick, unsigned long start);

@@ -10,6 +10,7 @@
 #define SESSION_NAME_UUID   "12345678-1234-1234-1234-123456789ac1"
 class BLEController {
 public:
+    //constructor 
     BLEController(const char* deviceName);
 
     bool begin();

@@ -4,6 +4,8 @@
 #include "IMUReader.hpp"
 #include "Measurement.hpp"
 
+
+//define the chip select Pin on the Arduino Baord
 const int CS_PIN = 10;
 
 BLEController ble("sk8ordie");
@@ -11,7 +13,10 @@ DataPersistor persistor(CS_PIN);
 IMUReader     imu;
 Measurement*  current = nullptr;
 
+//setup the uc - gets calles once at startup.
 void setup() {
+
+    //init the Serial for debugging and wait a bit until its established
     Serial.begin(115200);
     while (!Serial && millis() < 3000);
 
@@ -35,30 +40,39 @@ void setup() {
     Serial.println("All systems ready");
 }
 
+//This is no while(true) but gets called in the arduinos main loop function. Therefor the measurment has to be 
+// tracked globally.
 void loop() {
 
-    //if USB-cable is connected to read the data
+    //Check if the USB-cable is plugged in for data reading
     persistor.handleSerial();
 
+    //Read new BLE messages
     ble.poll();
 
+    //Check if a new session was crated via the app. Create a new file on the SD-Card.
+    //Clears the session received state, to skipe the next loop call.
     if (ble.sessionReceived()) {
         persistor.openSession(ble.getSessionName());
         ble.clearSession();
     }
 
-    
+    //If a trick was sent over BLE, create a new measurement. If somehow there is an open measuremnt and a new
+    // trick was sent (cannot happen over the app) then the current open measurment gets deletetd.
     if (ble.trickReceived()) {
         if (current != nullptr) {
             delete current;
             current = nullptr;
         }
+        //create a new measurment on the heap since it needs to survive the loop function call.
         current = new Measurement(ble.getLastTrick(), ble.getLastTimestamp());
         persistor.writeMeasurementHeader(current->getTrick(), current->getStart());
         ble.clearTrick();
         Serial.println("Measurement started");
     }
 
+    //If there is an open measurment (File and header created) and there is an IMU-Reading,
+    // then write the Datapoint to the me
     if (current != nullptr && imu.isAvailable()) {
         DataPoint dp = imu.read();
         persistor.writeDataPoint(dp);

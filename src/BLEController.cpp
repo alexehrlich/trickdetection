@@ -1,5 +1,7 @@
 #include "BLEController.hpp"
 
+//TODO: Are the hard coded lenghts going to be a problem or do they have to be considererd at another
+// palce?
 BLEController::BLEController(const char* deviceName)
     : _deviceName(deviceName),
       _service(SERVICE_UUID),
@@ -12,6 +14,8 @@ BLEController::BLEController(const char* deviceName)
       _lastTimestamp(0)
 {}
 
+//Setup the BLE Service for this application and the different characteristics 
+// to communicate.
 bool BLEController::begin() {
     if (!BLE.begin()) {
         Serial.println("BLE init failed");
@@ -30,7 +34,13 @@ bool BLEController::begin() {
     return true;
 }
 
+// When a connection is enabled the data is written to the characteristics. 
+// In the poll call it is evaluated, if anything was written.
+// Once written _written is set to false internally!
 void BLEController::poll() {
+
+    //The communication is handled async by the Hardware. With BLE.poll() everything is drained into
+    // the libary data types and can then be written.
     BLE.poll();
 
     if (_sessionName.written()){
