@@ -9,7 +9,8 @@ enum class Trick {
     FS_180      = 2,
     BS_POP_SHUV = 3,
     KICKFLIP    = 4,
-    UNDEFINED   = 5
+    HEELFLIP    = 5,
+    UNDEFINED   = 6
 };
 
 enum class Result {
@@ -39,6 +40,7 @@ inline const char* trickToString(Trick t) {
         case Trick::FS_180:      return "fs_180";
         case Trick::BS_POP_SHUV: return "bs_pop_shuv";
         case Trick::KICKFLIP:    return "kickflip";
+        case Trick::HEELFLIP:    return "heelflip";
         default:                 return "unknown";
     }
 }

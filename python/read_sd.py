@@ -2,7 +2,7 @@ import re
 import serial
 import time
 
-PORT = "/dev/cu.usbmodem1101"  # deinen Port anpassen
+PORT = "/dev/cu.usbmodem101"  # deinen Port anpassen
 BAUD = 115200
 MAX_ATTEMPTS = 10
 MAX_FILE_ATTEMPTS = 3
@@ -13,7 +13,6 @@ EOF_RE = re.compile(rb"EOF:(\d+)")
 
 class DownloadError(Exception):
     pass
-
 
 def download_file(ser, filename):
     ser.write(f"get:{filename}\n".encode())

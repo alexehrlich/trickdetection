@@ -18,21 +18,20 @@ Trick Measurement::parseTrick(const String& s) {
     if (s == "fs_180")      return Trick::FS_180;
     if (s == "bs_pop_shuv") return Trick::BS_POP_SHUV;
     if (s == "kickflip")    return Trick::KICKFLIP;
+    if (s == "heelflip")    return Trick::HEELFLIP;
     return Trick::UNDEFINED;
 }
 
+// The app sends the result as "score:<0-10>"; a bare number is accepted as well.
 Result Measurement::parseResult(const String& s) {
-    if (s == "0") return Result::_0;
-    if (s == "1") return Result::_1;
-    if (s == "2") return Result::_2;
-    if (s == "3") return Result::_3;
-    if (s == "4") return Result::_4;
-    if (s == "5") return Result::_5;
-    if (s == "6") return Result::_6;
-    if (s == "7") return Result::_7;
-    if (s == "8") return Result::_8;
-    if (s == "9") return Result::_9;
-    if (s == "10") return Result::_10;
+    const String prefix = "score:";
+    String value = s.startsWith(prefix) ? s.substring(prefix.length()) : s;
+    value.trim();
 
-    else return Result::_0;
+    for (int i = 0; i <= 10; i++) {
+        if (value == String(i)) return static_cast<Result>(i);
+    }
+
+    Serial.println("Unknown result, saving as 0: " + s);
+    return Result::_0;
 }
