@@ -16,13 +16,16 @@ public:
     void writeMeasurementFooter(Result result);
     void closeSession();
     void handleSerial();
+    void streamDataPoint(DataPoint dp);
 
     bool isReady() const;
+    bool isLive() const;
 
 private:
     int  _csPin;
     File _file;
     bool _ready;
+    bool _live;
     int  _writeCount;
     char _currentFilename[24];
 

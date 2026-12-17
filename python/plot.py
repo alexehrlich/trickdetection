@@ -20,8 +20,8 @@ def plot_trick(trick: Trick):
     df = trick.raw_data
 
     # ── Rotationswinkel berechnen ──────────────────────────────
-    # Zeitdifferenz zwischen jedem Sample
-    df["deltaTime"] = df["ts"].diff().fillna(0)
+    # Zeitdifferenz zwischen jedem Sample in Sekunden (ts ist in ms, Gyro in °/s)
+    df["deltaTime"] = df["ts"].diff().fillna(0) / 1000
 
     # Integration: Winkel += Gyro * deltaTime
     df["angleX"] = (df["gyr_x"] * df["deltaTime"]).cumsum()
@@ -52,7 +52,7 @@ def plot_trick(trick: Trick):
     axes[2].legend()
     axes[2].grid(True)
 
-    axes[1].set_xlabel("Zeit (s)")
+    axes[1].set_xlabel("Zeit (ms)")
     plt.tight_layout()
     plt.show()
 

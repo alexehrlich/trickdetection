@@ -1,7 +1,7 @@
 #include "DataPersistor.hpp"
 
 DataPersistor::DataPersistor(int csPin)
-    : _csPin(csPin), _ready(false), _writeCount(0)
+    : _csPin(csPin), _ready(false), _live(false), _writeCount(0)
 {
     _currentFilename[0] = '\0';
 }
@@ -13,12 +13,27 @@ bool DataPersistor::begin() {
 }
 
 void DataPersistor::handleSerial() {
-    if (!Serial.available()) return;
+    //Stop streaming if the viewer closed the port or the cable was unplugged
+    if (_live && !Serial) _live = false;
 
-    closeSession();
+    if (!Serial.available()) return;
 
     String cmd = Serial.readStringUntil('\n');
     cmd.trim();
+
+    //Live mode does not touch the SD-Card, so an open session can keep recording
+    if (cmd == "live") {
+        _live = true;
+        return;
+    }
+    if (cmd == "stop") {
+        _live = false;
+        return;
+    }
+
+    //Every other command expects a clean stream and exclusive access to the SD-Card
+    _live = false;
+    closeSession();
 
     if (cmd == "list") {
         File root = SD.open("/");
@@ -112,6 +127,18 @@ void DataPersistor::writeDataPoint(DataPoint dp) {
     if (++_writeCount % 50 == 0) flush();
 }
 
+//Sends the datapoint over USB to the live viewer (viewer/index.html). The "L," prefix separates the
+// datapoints from the other messages on the serial port.
+void DataPersistor::streamDataPoint(DataPoint dp) {
+    char buf[96];
+    int n = snprintf(buf, sizeof(buf), "L,%lu,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f\n",
+        dp.ts,
+        dp.acc_x, dp.acc_y, dp.acc_z,
+        dp.gyr_x, dp.gyr_y, dp.gyr_z
+    );
+    if (n > 0 && n < (int)sizeof(buf)) Serial.write(buf, n);
+}
+
 void DataPersistor::writeMeasurementFooter(Result result) {
     char buf[24];
     snprintf(buf, sizeof(buf), "result,%d\n", static_cast<int>(result));
@@ -127,5 +154,7 @@ void DataPersistor::closeSession() {
 }
 
 bool DataPersistor::isReady() const { return _ready; }
+
+bool DataPersistor::isLive() const { return _live; }
 
 void DataPersistor::flush() { _file.flush(); }

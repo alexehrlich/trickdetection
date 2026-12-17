@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>sk8ordie live viewer</title>
+<style>
+    body { margin: 0; overflow: hidden; background: #1b1e24; color: #e8eaee; font: 14px system-ui, sans-serif; }
+    canvas { display: block; }
+    #panel { position: fixed; top: 16px; left: 16px; width: 250px; padding: 14px; background: #262a33; border-radius: 8px; }
+    #buttons { display: grid; gap: 8px; }
+    button { padding: 8px 10px; font: inherit; color: inherit; background: #3a404d; border: 0; border-radius: 6px; cursor: pointer; }
+    button:hover:enabled { background: #4a5262; }
+    button:disabled { opacity: .45; cursor: default; }
+    #status { margin: 12px 0 8px; line-height: 1.4; }
+    #data { margin: 0; font: 12px/1.5 ui-monospace, monospace; color: #b4bac6; }
+    #help { margin: 12px 0 0; font-size: 12px; line-height: 1.45; color: #b4bac6; }
+</style>
+</head>
+<body>
+<div id="panel">
+    <div id="buttons">
+        <button id="connect">Connect</button>
+        <button id="level" disabled>Reset view</button>
+        <button id="nose" disabled>Turn nose 90°</button>
+    </div>
+    <div id="status" role="status">Not connected</div>
+    <pre id="data"></pre>
+    <p id="help">Lay the board flat, point the nose at the screen and press <b>Reset view</b>.
+    If it tilts around the wrong axis, press <b>Turn nose 90°</b>. The nose is orange.</p>
+</div>
+
+<script src="orientation.js"></script>
+<script type="module">
+import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js";
+
+const { parseLine, OrientationFilter, Mount } = Orientation;
+const $ = (id) => document.getElementById(id);
+
+// ── Scene ──────────────────────────────────────────────────
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1b1e24);
+const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
+camera.position.set(1.6, 2.6, 5.2);
+camera.lookAt(0, 0, 0);
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x4a4f5c, 2));
+const sun = new THREE.DirectionalLight(0xffffff, 2);
+sun.position.set(3, 6, 4);
+scene.add(sun);
+const grid = new THREE.GridHelper(14, 28, 0x596072, 0x343945);
+grid.position.y = -1.6;
+scene.add(grid);
+
+// three.js is y-up and looks along -z. This parent makes its children live in the filter's
+// world: x = into the screen, y = left, z = up.
+const world = new THREE.Group();
+world.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(
+    new THREE.Vector3(0, 0, -1), new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 1, 0)));
+scene.add(world);
+const board = makeSkateboard();
+world.add(board);
+
+function makeSkateboard() {
+    const group = new THREE.Group();
+    const mat = (color, metalness = 0) => new THREE.MeshStandardMaterial({ color, metalness, roughness: 0.6 });
+    const add = (geometry, material, x, y, z) => {
+        const mesh = new THREE.Mesh(geometry, material);
+        mesh.position.set(x, y, z);
+        group.add(mesh);
+        return mesh;
+    };
+
+    // Deck: a finely divided box, rounded off and bent up at nose and tail
+    const R = 0.4, L = 1.2;
+    const deck = (thickness, z, material) => {
+        const geometry = new THREE.BoxGeometry(2 * (L + R), 2 * R, thickness, 128, 8, 1);
+        const p = geometry.attributes.position;
+        for (let i = 0; i < p.count; i++) {
+            const x = Math.abs(p.getX(i));
+            const round = Math.min(1, Math.max(0, x - L) / R);
+            p.setY(i, p.getY(i) * Math.sqrt(1 - round * round));
+            p.setZ(i, p.getZ(i) + z + thickness / 2 + Math.max(0, x - 1) * 0.45);
+        }
+        geometry.computeVertexNormals();
+        group.add(new THREE.Mesh(geometry, material));
+    };
+    deck(0.05, 0, mat(0xc08a4e));
+    deck(0.01, 0.051, mat(0x24262b));
+
+    const wheel = new THREE.CylinderGeometry(0.11, 0.11, 0.13, 24);
+    const axle = new THREE.CylinderGeometry(0.03, 0.03, 0.66, 12);
+    for (const x of [-0.8, 0.8]) {
+        add(new THREE.BoxGeometry(0.2, 0.22, 0.14), mat(0x9aa0aa, 0.5), x, 0, -0.07);
+        add(axle, mat(0x9aa0aa, 0.5), x, 0, -0.16);
+        for (const y of [-0.3, 0.3]) add(wheel, mat(0xf1efe6), x, y, -0.16);
+    }
+    // Nose marker, visible from both sides
+    const marker = add(new THREE.BoxGeometry(0.1, 0.5, 0.1), mat(0xff7a1a), 1.32, 0, 0.17);
+    marker.rotation.y = -Math.atan(0.45);
+    return group;
+}
+
+function resize() {
+    renderer.setSize(innerWidth, innerHeight);
+    camera.aspect = innerWidth / innerHeight;
+    camera.updateProjectionMatrix();
+}
+addEventListener("resize", resize);
+resize();
+
+// ── Orientation ────────────────────────────────────────────
+let filter = new OrientationFilter();
+const mount = loadMount();
+let latest = null;
+let sampleCount = 0;
+let needsHeading = true;
+
+function loadMount() {
+    try {
+        const { up, steps } = JSON.parse(localStorage.getItem("mount"));
+        if (up.length === 3 && up.every(Number.isFinite) && Number.isInteger(steps)) return new Mount(up, steps);
+    } catch { /* nothing saved yet */ }
+    return new Mount();
+}
+function saveMount() {
+    try { localStorage.setItem("mount", JSON.stringify({ up: mount.up, steps: mount.steps })); }
+    catch { /* storage blocked: the setting just isn't remembered */ }
+}
+
+$("level").onclick = () => { mount.level(filter.q); saveMount(); };
+$("nose").onclick = () => { mount.turnNose(filter.q); saveMount(); };
+
+function onLine(line) {
+    const sample = parseLine(line);
+    if (!sample) return;
+    filter.update(sample);
+    if (needsHeading) { mount.resetHeading(filter.q); needsHeading = false; }
+    latest = sample;
+    sampleCount++;
+}
+
+renderer.setAnimationLoop(() => {
+    if (latest) {
+        const [w, x, y, z] = mount.boardQuaternion(filter.q);
+        board.quaternion.set(x, y, z, w);
+    }
+    renderer.render(scene, camera);
+});
+
+// ── Serial ─────────────────────────────────────────────────
+let port = null;
+let reader = null;
+let closing = false;
+
+const setStatus = (text) => { $("status").textContent = text; };
+const send = async (cmd) => {
+    const writer = port.writable.getWriter();
+    try { await writer.write(new TextEncoder().encode(cmd + "\n")); }
+    finally { writer.releaseLock(); }
+};
+
+async function run() {
+    let error = null;
+    let opened = false;
+    $("connect").disabled = true;
+    try {
+        port = await navigator.serial.requestPort();
+        await port.open({ baudRate: 115200 });
+        opened = true;
+        await port.setSignals({ dataTerminalReady: true }); // the firmware only streams while DTR is set
+
+        filter = new OrientationFilter();
+        latest = null;
+        sampleCount = 0;
+        needsHeading = true;
+        closing = false;
+        reader = port.readable.getReader();
+        await send("live");
+        $("connect").textContent = "Disconnect";
+        $("connect").disabled = false;
+        $("level").disabled = $("nose").disabled = false;
+        setStatus("Connected, waiting for data…");
+
+        const decoder = new TextDecoder();
+        let buffer = "";
+        while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split("\n");
+            buffer = lines.pop();
+            lines.forEach(onLine);
+        }
+    } catch (e) {
+        error = e;
+    }
+
+    if (reader) { reader.releaseLock(); reader = null; }
+    if (opened) {
+        if (!error) await send("stop").catch(() => {});
+        await port.close().catch(() => {});
+    }
+    port = null;
+    $("connect").textContent = "Connect";
+    $("connect").disabled = false;
+    $("level").disabled = $("nose").disabled = true;
+    $("data").textContent = "";
+    if (error?.name === "NotFoundError") setStatus("No port selected");
+    else if (error && !opened) setStatus("Could not open the port. Is another program (serial monitor, read_sd.py) using it?");
+    else if (error || !closing) setStatus("Connection lost. Plug the board in and connect again.");
+    else setStatus("Not connected");
+}
+
+if ("serial" in navigator) {
+    $("connect").onclick = () => {
+        if (reader) { closing = true; reader.cancel().catch(() => {}); }
+        else run();
+    };
+} else {
+    $("connect").disabled = true;
+    setStatus("This browser has no Web Serial. Open this page in Edge or Chrome.");
+}
+
+let lastTick = performance.now();
+let silentTicks = 0;
+setInterval(() => {
+    const now = performance.now();
+    const hz = (sampleCount * 1000) / (now - lastTick);
+    lastTick = now;
+    silentTicks = sampleCount ? 0 : silentTicks + 1;
+    sampleCount = 0;
+    if (!reader) { silentTicks = 0; return; }
+    if (silentTicks >= 4) setStatus("No data. Is the live firmware flashed and the SD card inserted?");
+    else if (latest) setStatus(`Live, ${hz.toFixed(0)} samples/s`);
+    if (latest) {
+        const row = (v, digits) => v.map((x) => x.toFixed(digits).padStart(8)).join("");
+        $("data").textContent = `g   ${row(latest.acc, 2)}\n°/s ${row(latest.gyr, 0)}`;
+    }
+}, 500);
+</script>
+</body>
+</html>

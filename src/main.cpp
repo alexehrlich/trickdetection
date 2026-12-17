@@ -72,10 +72,11 @@ void loop() {
     }
 
     //If there is an open measurment (File and header created) and there is an IMU-Reading,
-    // then write the Datapoint to the me
-    if (current != nullptr && imu.isAvailable()) {
+    // then write the Datapoint to the measurement. In live mode it is also sent to the viewer over USB.
+    if ((current != nullptr || persistor.isLive()) && imu.isAvailable()) {
         DataPoint dp = imu.read();
-        persistor.writeDataPoint(dp);
+        if (current != nullptr) persistor.writeDataPoint(dp);
+        if (persistor.isLive()) persistor.streamDataPoint(dp);
     }
 
     if (ble.resultReceived() && current != nullptr) {
